@@ -5,10 +5,29 @@ import { sendVerificationEmail } from "@/lib/email";
 import { MongoClient } from "mongodb";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 
-const client = new MongoClient(process.env.MONGOURL);
+const mongoUrl = process.env.MONGOURL;
+if (!mongoUrl) {
+  throw new Error("MONGOURL must be set to connect Better Auth to MongoDB.");
+}
+
+const secret = process.env.BETTER_AUTH_SECRET || process.env.AUTH_SECRET;
+if (!secret || secret.length < 32) {
+  throw new Error("Set BETTER_AUTH_SECRET to a random value of at least 32 characters.");
+}
+
+const globalForMongo = globalThis;
+const client =
+  globalForMongo.chakrikhujiMongoClient ??
+  new MongoClient(mongoUrl, {
+    // Avoid TLS 1.3 post-quantum ClientHello hangs on OpenSSL 3.5+ / Node 26 with Atlas.
+    ecdhCurve: "X25519:P-256:P-384",
+  });
+globalForMongo.chakrikhujiMongoClient = client;
 const db = client.db("chakrikhuji");
 
 export const auth = betterAuth({
+  secret,
+  baseURL: process.env.BETTER_AUTH_URL,
   database: mongodbAdapter(db, { client }),
 
   // MongoDB collection names
