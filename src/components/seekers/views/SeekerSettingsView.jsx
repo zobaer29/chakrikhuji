@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { INITIAL_PREFERENCES } from "../data/seekerData";
 import { useSeekerWorkspace } from "../context/SeekerWorkspaceProvider";
 import { SeekerHeader, StatusBadge, ToastNotice } from "../ui/SeekerUI";
 
@@ -13,7 +12,6 @@ export default function SeekerSettingsView() {
     deletionRequested,
     updatePreferences,
     setDeletionRequested,
-    resetDemoData,
   } = useSeekerWorkspace();
 
   const [activeTab, setActiveTab] = useState("account");
@@ -50,19 +48,6 @@ export default function SeekerSettingsView() {
       <SeekerHeader
         title="Privacy & Settings"
         description="Manage notification preferences, control consent for CV processing, export your records, or request deletion of your CV data."
-        actions={
-          <button
-            type="button"
-            onClick={() => {
-              resetDemoData();
-              setPrefDraft({ ...INITIAL_PREFERENCES });
-              flash("Reset all preview workspace data to defaults.");
-            }}
-            className="cursor-pointer rounded-xl border border-line bg-surface px-4 py-2.5 text-xs font-semibold text-muted hover:border-orange hover:text-orange"
-          >
-            Reset demo data
-          </button>
-        }
       />
 
       <ToastNotice message={notice} tone={deletionRequested && activeTab === "data" ? "orange" : "brand"} />

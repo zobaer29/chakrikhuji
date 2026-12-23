@@ -351,11 +351,6 @@ export function SeekerWorkspaceProvider({ children, initialUser }) {
     }
   };
 
-  const resetDemoData = () => {
-    setProfile(baseProfile);
-    setPreferences(INITIAL_PREFERENCES);
-  };
-
   return (
     <SeekerWorkspaceContext.Provider
       value={{
@@ -388,7 +383,6 @@ export function SeekerWorkspaceProvider({ children, initialUser }) {
         updatePreferences,
         deleteCvFile,
         setDeletionRequested,
-        resetDemoData,
       }}
     >
       {children}
