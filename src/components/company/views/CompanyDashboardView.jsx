@@ -41,7 +41,7 @@ export default function CompanyDashboardView() {
   return (
     <div>
       <CompanyHeader
-        eyebrow={`${companyProfile.name} · Workspace`}
+        eyebrow={companyProfile.name ? `${companyProfile.name} · Workspace` : "Company workspace"}
         title="Dashboard"
         description="Track open roles, incoming CV parsing, fairness-aware human reviews, and AI actions awaiting approval."
         actions={

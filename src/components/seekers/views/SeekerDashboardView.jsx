@@ -29,7 +29,7 @@ export default function SeekerDashboardView() {
   return (
     <div>
       <SeekerHeader
-        eyebrow={`${profile.fullName} · Your career`}
+        eyebrow={profile.fullName ? `${profile.fullName} · Your career` : "Your career"}
         title="Dashboard"
         description="Your job search at a glance—active applications, CV analysis status, saved roles, and skill roadmap progress."
         actions={

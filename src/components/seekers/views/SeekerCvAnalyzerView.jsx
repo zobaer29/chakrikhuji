@@ -46,7 +46,7 @@ export default function SeekerCvAnalyzerView() {
   const computedMatch =
     jdRelevantSkills.length > 0
       ? Math.round((matchedSkills.length / jdRelevantSkills.length) * 100)
-      : selectedJob?.matchScore ?? 82;
+      : selectedJob?.matchScore ?? 0;
 
   const pendingBullets = bulletSuggestions.filter((b) => b.status === "Pending").length;
   const approvedBullets = bulletSuggestions.filter((b) => b.status === "Approved").length;
@@ -112,9 +112,9 @@ export default function SeekerCvAnalyzerView() {
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-4">
             <div>
               <h2 className="text-base font-bold text-ink">
-                Active CV · {activeCv?.version}
+                {activeCv ? `Active CV · ${activeCv.version}` : "No active CV yet"}
               </h2>
-              <p className="font-mono text-[11px] text-muted">{activeCv?.fileName}</p>
+              <p className="font-mono text-[11px] text-muted">{activeCv?.fileName || "Upload a CV in your Profile"}</p>
             </div>
             <span className="font-mono text-2xl font-black text-brand">
               {computedMatch}%

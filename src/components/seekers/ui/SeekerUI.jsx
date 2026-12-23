@@ -7,7 +7,7 @@ export function SeekerHeader({
   title,
   description,
   actions,
-  badge = "Frontend preview · Interactive demo data",
+  badge = "",
 }) {
   return (
     <header className="mb-8 flex flex-col gap-5 border-b border-line pb-6 md:flex-row md:items-end md:justify-between">

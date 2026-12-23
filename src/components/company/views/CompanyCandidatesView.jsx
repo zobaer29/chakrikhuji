@@ -56,19 +56,6 @@ export default function CompanyCandidatesView() {
     setQueuedFiles((prev) => Array.from(new Set([...prev, ...names])));
   };
 
-  const handleLoadSamples = () => {
-    setQueuedFiles((prev) =>
-      Array.from(
-        new Set([
-          ...prev,
-          "Zarin_Tasnim_Frontend.pdf",
-          "Ashikur_Rahman_NextJS.docx",
-          "Hasib_Ahmed_Scan_CV.pdf",
-        ]),
-      ),
-    );
-  };
-
   const handleSubmitBatch = (e) => {
     e.preventDefault();
     if (queuedFiles.length === 0) return;
@@ -374,14 +361,7 @@ export default function CompanyCandidatesView() {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={handleLoadSamples}
-                className="cursor-pointer rounded-xl border border-line bg-paper px-4 py-2 text-xs font-semibold text-ink hover:border-brand hover:text-brand"
-              >
-                Load 3 sample filenames
-              </button>
+            <div className="flex flex-wrap items-center justify-end gap-3">
               <span className="text-xs text-muted">
                 {queuedFiles.length} file(s) queued
               </span>

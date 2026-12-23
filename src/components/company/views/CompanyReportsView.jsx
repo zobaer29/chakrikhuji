@@ -11,7 +11,10 @@ export default function CompanyReportsView() {
   const [notice, setNotice] = useState("");
 
   const scale = range === "90d" ? 2.4 : range === "all" ? 3.8 : 1;
-  const maxWeekly = Math.max(...WEEKLY_THROUGHPUT.map((w) => Math.round(w.received * scale)));
+  const maxWeekly = Math.max(
+    1,
+    ...WEEKLY_THROUGHPUT.map((w) => Math.round(w.received * scale)),
+  );
   const maxDays = 4.5;
 
   const totalReviewed = candidates.filter((c) => c.stage !== "New").length;
@@ -101,7 +104,7 @@ export default function CompanyReportsView() {
         />
         <KpiCard
           label="Median time in review"
-          value="2.1 days"
+          value={STAGE_DURATION_REPORT.length > 0 ? `${STAGE_DURATION_REPORT[0].avgDays} days` : "—"}
           hint="Target SLA: 3.0 days"
           tone="ink"
         />
@@ -128,7 +131,12 @@ export default function CompanyReportsView() {
             Aggregate average days spent per hiring stage.
           </p>
           <div className="mt-6 space-y-5">
-            {STAGE_DURATION_REPORT.map((row) => {
+            {STAGE_DURATION_REPORT.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-soft-line bg-paper/50 p-6 text-center text-xs text-muted">
+                No stage duration metrics recorded yet.
+              </p>
+            ) : (
+              STAGE_DURATION_REPORT.map((row) => {
               const widthPct = Math.min(100, Math.round((row.avgDays / maxDays) * 100));
               const targetPct = Math.min(100, Math.round((row.targetDays / maxDays) * 100));
               const isBoundary = row.stage.includes("Boundary");
@@ -156,7 +164,8 @@ export default function CompanyReportsView() {
                   </div>
                 </div>
               );
-            })}
+              })
+            )}
           </div>
           <p className="mt-5 text-[11px] text-muted">
             Vertical marker indicates target SLA ceiling for each stage.
@@ -185,7 +194,12 @@ export default function CompanyReportsView() {
             </div>
           </div>
 
-          <div className="mt-6 grid grid-cols-4 gap-3 sm:gap-5">
+          {WEEKLY_THROUGHPUT.length === 0 ? (
+            <p className="mt-6 rounded-xl border border-dashed border-soft-line bg-paper/50 p-6 text-center text-xs text-muted">
+              No weekly throughput data recorded yet.
+            </p>
+          ) : (
+            <div className="mt-6 grid grid-cols-4 gap-3 sm:gap-5">
             {WEEKLY_THROUGHPUT.map((wk) => {
               const rec = Math.round(wk.received * scale);
               const rev = Math.round(wk.reviewed * scale);
@@ -214,7 +228,8 @@ export default function CompanyReportsView() {
                 </div>
               );
             })}
-          </div>
+            </div>
+          )}
         </section>
       </div>
 
