@@ -398,11 +398,6 @@ export function CompanyWorkspaceProvider({ children, initialUser }) {
     }
   };
 
-  const resetDemoData = () => {
-    setCompanyProfile(baseProfile);
-    setRetention(INITIAL_RETENTION);
-  };
-
   return (
     <CompanyWorkspaceContext.Provider
       value={{
@@ -431,7 +426,6 @@ export function CompanyWorkspaceProvider({ children, initialUser }) {
         addTeamMember,
         updateTeamMemberRole,
         removeTeamMember,
-        resetDemoData,
       }}
     >
       {children}

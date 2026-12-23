@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { INITIAL_COMPANY_PROFILE, INITIAL_RETENTION } from "../data/companyData";
 import { useCompanyWorkspace } from "../context/CompanyWorkspaceProvider";
 import { CompanyHeader, ModalDialog, StatusBadge, ToastNotice } from "../ui/CompanyUI";
 
@@ -16,7 +15,6 @@ export default function CompanySettingsView() {
     addTeamMember,
     updateTeamMemberRole,
     removeTeamMember,
-    resetDemoData,
   } = useCompanyWorkspace();
 
   const [activeTab, setActiveTab] = useState("profile");
@@ -84,20 +82,6 @@ export default function CompanySettingsView() {
       <CompanyHeader
         title="Company & Team Settings"
         description="Maintain your organization profile, manage recruiting team roles and reviewer assignments, and configure data retention and fairness guardrails."
-        actions={
-          <button
-            type="button"
-            onClick={() => {
-              resetDemoData();
-              setProfileForm({ ...INITIAL_COMPANY_PROFILE });
-              setRetentionForm({ ...INITIAL_RETENTION });
-              flash("Reset all preview workspace data to defaults.");
-            }}
-            className="cursor-pointer rounded-xl border border-line bg-surface px-4 py-2.5 text-xs font-semibold text-muted hover:border-orange hover:text-orange"
-          >
-            Reset demo data
-          </button>
-        }
       />
 
       <ToastNotice message={notice} />
