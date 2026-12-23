@@ -17,20 +17,37 @@ function bumpVersion(ver) {
   return `v${match[1]}.${Number(match[2]) + 1}`;
 }
 
+const DEFAULT_WEIGHTS = { skills: 40, experience: 30, domainFit: 20, communication: 10 };
+
 export default function CompanyJobsView() {
-  const { jobs, candidates, addJob, updateJob } = useCompanyWorkspace();
-  const [selectedId, setSelectedId] = useState(jobs[0]?.id ?? "");
+  const { jobs, jobsLoading, jobsError, candidates, addJob, updateJob } = useCompanyWorkspace();
+  const [selectedId, setSelectedId] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [search, setSearch] = useState("");
   const [activeTab, setActiveTab] = useState("details");
   const [createOpen, setCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState("");
   const [notice, setNotice] = useState("");
   const [skillInput, setSkillInput] = useState("");
   const [preferredInput, setPreferredInput] = useState("");
 
   // Local draft for criteria weights editing (per selected job)
   const selectedJob = jobs.find((j) => j.id === selectedId) ?? jobs[0];
-  const [weightDraft, setWeightDraft] = useState(selectedJob?.weights ?? { skills: 40, experience: 30, domainFit: 20, communication: 10 });
+  const [weightDraftState, setWeightDraftState] = useState({ jobId: "", weights: DEFAULT_WEIGHTS });
+  const weightDraft =
+    selectedJob && weightDraftState.jobId === selectedJob.id
+      ? weightDraftState.weights
+      : (selectedJob?.weights ?? DEFAULT_WEIGHTS);
+  const setWeightDraft = (updater) => {
+    const jobId = selectedJob?.id ?? "";
+    setWeightDraftState((prev) => {
+      const base =
+        prev.jobId === jobId ? prev.weights : (selectedJob?.weights ?? DEFAULT_WEIGHTS);
+      const next = typeof updater === "function" ? updater(base) : updater;
+      return { jobId, weights: next };
+    });
+  };
 
   // New job modal form state
   const [newJobForm, setNewJobForm] = useState({
@@ -47,7 +64,7 @@ export default function CompanyJobsView() {
 
   const selectJob = (job) => {
     setSelectedId(job.id);
-    setWeightDraft({ ...job.weights });
+    setWeightDraftState({ jobId: job.id, weights: { ...(job.weights ?? DEFAULT_WEIGHTS) } });
     setNotice("");
   };
 
@@ -123,49 +140,57 @@ export default function CompanyJobsView() {
     });
   };
 
-  const handleCreateJob = (e) => {
+  const handleCreateJob = async (e) => {
     e.preventDefault();
-    if (!newJobForm.title.trim()) return;
-    const created = addJob({
-      title: newJobForm.title.trim(),
-      department: newJobForm.department,
-      location: newJobForm.location.trim(),
-      employmentType: newJobForm.employmentType,
-      salaryRange: newJobForm.salaryRange.trim(),
-      status: "Active",
-      closingDate: "2027-02-15",
-      shortlistLimit: Number(newJobForm.shortlistLimit) || 5,
-      summary:
-        newJobForm.summary.trim() ||
-        "Role description draft created in company workspace preview.",
-      requiredSkills: newJobForm.requiredSkills
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean),
-      preferredSkills: [],
-      filters: {
-        minExperienceYears: Number(newJobForm.minExperienceYears) || 0,
-        workAuthorization: "Bangladesh / Remote",
-        portfolioRequired: false,
-        educationFloor: "Not restricted",
-        excludeKeywords: "None configured",
-      },
-      weights: { skills: 40, experience: 30, domainFit: 20, communication: 10 },
-    });
-    selectJob(created);
-    setCreateOpen(false);
-    setNewJobForm({
-      title: "",
-      department: "Engineering",
-      location: "Dhaka · Hybrid",
-      employmentType: "Full-time",
-      salaryRange: "BDT 100k – 150k / mo",
-      shortlistLimit: 5,
-      summary: "",
-      requiredSkills: "React, TypeScript, SQL",
-      minExperienceYears: 2,
-    });
-    flash(`Created "${created.title}" and logged criteria v1.0.`);
+    if (!newJobForm.title.trim() || creating) return;
+    setCreating(true);
+    setCreateError("");
+    try {
+      const created = await addJob({
+        title: newJobForm.title.trim(),
+        department: newJobForm.department,
+        location: newJobForm.location.trim(),
+        employmentType: newJobForm.employmentType,
+        salaryRange: newJobForm.salaryRange.trim(),
+        status: "Active",
+        closingDate: "2027-02-15",
+        shortlistLimit: Number(newJobForm.shortlistLimit) || 5,
+        summary:
+          newJobForm.summary.trim() ||
+          "Role description draft created in company workspace.",
+        requiredSkills: newJobForm.requiredSkills
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        preferredSkills: [],
+        filters: {
+          minExperienceYears: Number(newJobForm.minExperienceYears) || 0,
+          workAuthorization: "Bangladesh / Remote",
+          portfolioRequired: false,
+          educationFloor: "Not restricted",
+          excludeKeywords: "None configured",
+        },
+        weights: { skills: 40, experience: 30, domainFit: 20, communication: 10 },
+      });
+      selectJob(created);
+      setCreateOpen(false);
+      setNewJobForm({
+        title: "",
+        department: "Engineering",
+        location: "Dhaka · Hybrid",
+        employmentType: "Full-time",
+        salaryRange: "BDT 100k – 150k / mo",
+        shortlistLimit: 5,
+        summary: "",
+        requiredSkills: "React, TypeScript, SQL",
+        minExperienceYears: 2,
+      });
+      flash(`Saved "${created.title}" to database with criteria ${created.criteriaVersion}.`);
+    } catch (err) {
+      setCreateError(err?.message || "Failed to create job opening.");
+    } finally {
+      setCreating(false);
+    }
   };
 
   return (
@@ -185,6 +210,19 @@ export default function CompanyJobsView() {
       />
 
       <ToastNotice message={notice} />
+
+      {jobsError && (
+        <div
+          role="alert"
+          className="mb-4 rounded-xl border border-orange/40 bg-orange/10 px-4 py-3 text-xs font-medium text-ink"
+        >
+          {jobsError}
+        </div>
+      )}
+
+      {jobsLoading && (
+        <p className="mb-4 text-xs text-muted">Syncing saved jobs from backend…</p>
+      )}
 
       {/* Search & Status Filters */}
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -226,7 +264,22 @@ export default function CompanyJobsView() {
         <div className="space-y-3" aria-label="Job list">
           {filteredJobs.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-soft-line bg-surface p-6 text-center text-xs text-muted">
-              No roles match your current filter.
+              {jobsLoading ? (
+                "Loading jobs from MongoDB…"
+              ) : jobs.length === 0 ? (
+                <div className="space-y-3">
+                  <p>No job openings saved yet.</p>
+                  <button
+                    type="button"
+                    onClick={() => setCreateOpen(true)}
+                    className="cursor-pointer rounded-xl bg-brand px-4 py-2 text-xs font-semibold text-paper hover:opacity-90"
+                  >
+                    + Create your first job
+                  </button>
+                </div>
+              ) : (
+                "No roles match your current filter."
+              )}
             </div>
           ) : (
             filteredJobs.map((job) => {
@@ -706,12 +759,23 @@ export default function CompanyJobsView() {
       {/* Create Job Modal */}
       <ModalDialog
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => {
+          setCreateOpen(false);
+          setCreateError("");
+        }}
         titleId="create-job-title"
         title="Create new job opening"
-        subtitle="Creates a frontend preview role with initial criteria v1.0."
+        subtitle="Saves this role to MongoDB with initial criteria v1.0."
       >
         <form onSubmit={handleCreateJob} className="space-y-4">
+          {createError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-orange/40 bg-orange/10 px-3.5 py-2.5 text-xs font-medium text-ink"
+            >
+              {createError}
+            </div>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <label htmlFor="new-job-title" className="mb-1 block text-xs font-semibold text-ink">
@@ -807,16 +871,20 @@ export default function CompanyJobsView() {
           <div className="flex justify-end gap-2.5 border-t border-line pt-4">
             <button
               type="button"
-              onClick={() => setCreateOpen(false)}
+              onClick={() => {
+                setCreateOpen(false);
+                setCreateError("");
+              }}
               className="cursor-pointer rounded-xl border border-line bg-paper px-4 py-2 text-xs font-semibold text-ink"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="cursor-pointer rounded-xl bg-brand px-4 py-2 text-xs font-semibold text-paper hover:opacity-90"
+              disabled={creating}
+              className="cursor-pointer rounded-xl bg-brand px-4 py-2 text-xs font-semibold text-paper hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Create role
+              {creating ? "Saving…" : "Create role"}
             </button>
           </div>
         </form>

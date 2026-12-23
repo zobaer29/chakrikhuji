@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import {
   INITIAL_APPROVALS,
   INITIAL_AUDIT_LOGS,
@@ -8,7 +8,6 @@ import {
   INITIAL_CANDIDATES,
   INITIAL_CHAT_MESSAGES,
   INITIAL_COMPANY_PROFILE,
-  INITIAL_JOBS,
   INITIAL_RETENTION,
   INITIAL_TEAM,
 } from "../data/companyData";
@@ -21,16 +20,93 @@ function makeTimestamp() {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
 }
 
-export function CompanyWorkspaceProvider({ children }) {
-  const [companyProfile, setCompanyProfile] = useState(INITIAL_COMPANY_PROFILE);
+function isPersistedJobId(id) {
+  return typeof id === "string" && /^[a-f\d]{24}$/i.test(id);
+}
+
+export function CompanyWorkspaceProvider({ children, initialUser }) {
+  const actorName = initialUser?.name || initialUser?.email || "Company Admin";
+  const baseProfile = {
+    ...INITIAL_COMPANY_PROFILE,
+    name: initialUser?.companyName || initialUser?.name || "",
+    contactEmail: initialUser?.email || "",
+  };
+  const [companyProfile, setCompanyProfile] = useState(baseProfile);
   const [retention, setRetention] = useState(INITIAL_RETENTION);
   const [team, setTeam] = useState(INITIAL_TEAM);
-  const [jobs, setJobs] = useState(INITIAL_JOBS);
+  const [jobs, setJobs] = useState([]);
+  const [jobsLoading, setJobsLoading] = useState(true);
+  const [jobsError, setJobsError] = useState("");
   const [candidates, setCandidates] = useState(INITIAL_CANDIDATES);
   const [batches, setBatches] = useState(INITIAL_BATCHES);
   const [approvals, setApprovals] = useState(INITIAL_APPROVALS);
   const [chatMessages, setChatMessages] = useState(INITIAL_CHAT_MESSAGES);
   const [auditLogs, setAuditLogs] = useState(INITIAL_AUDIT_LOGS);
+  const pendingJobUpdatesRef = useRef(new Map());
+  const jobPatchTimersRef = useRef(new Map());
+
+  useEffect(() => {
+    let active = true;
+    const timers = jobPatchTimersRef.current;
+
+    async function loadJobs() {
+      try {
+        const res = await fetch("/api/jobs", { cache: "no-store" });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data?.error || "Failed to load saved jobs.");
+        }
+        if (active && Array.isArray(data)) {
+          setJobs(data);
+          setJobsError("");
+        }
+      } catch (err) {
+        if (active) {
+          setJobsError(err?.message || "Could not load saved jobs from backend.");
+        }
+      } finally {
+        if (active) {
+          setJobsLoading(false);
+        }
+      }
+    }
+
+    loadJobs();
+    return () => {
+      active = false;
+      for (const timer of timers.values()) {
+        clearTimeout(timer);
+      }
+      timers.clear();
+    };
+  }, []);
+
+  const flushJobPatch = async (jobId) => {
+    const existingTimer = jobPatchTimersRef.current.get(jobId);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+      jobPatchTimersRef.current.delete(jobId);
+    }
+    const payload = pendingJobUpdatesRef.current.get(jobId);
+    if (!payload) return;
+    pendingJobUpdatesRef.current.delete(jobId);
+
+    try {
+      const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to save job changes.");
+      }
+      setJobs((prev) => prev.map((job) => (job.id === jobId ? { ...job, ...data } : job)));
+      setJobsError("");
+    } catch (err) {
+      setJobsError(err?.message || "Failed to sync job changes to backend.");
+    }
+  };
 
   const appendAuditLog = (entry) => {
     setAuditLogs((prev) => [
@@ -43,21 +119,31 @@ export function CompanyWorkspaceProvider({ children }) {
     ]);
   };
 
-  const addJob = (newJob) => {
+  const addJob = async (newJob) => {
+    const res = await fetch("/api/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(newJob),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      const message = data?.error || "Failed to create job opening.";
+      setJobsError(message);
+      throw new Error(message);
+    }
     const job = {
-      id: `job-${Date.now()}`,
-      postedDate: makeTimestamp().slice(0, 10),
-      criteriaVersion: "v1.0",
-      ...newJob,
+      ...data,
+      id: data.id || data._id,
     };
     setJobs((prev) => [job, ...prev]);
+    setJobsError("");
     appendAuditLog({
       category: "Criteria Version",
-      actor: "Nadia Rahman",
+      actor: job.createdBy || actorName,
       actorType: "Human",
       action: `Created job role (${job.criteriaVersion})`,
       target: job.title,
-      detail: `Shortlist limit ${job.shortlistLimit}, weights S${job.weights.skills}/E${job.weights.experience}/D${job.weights.domainFit}/C${job.weights.communication}.`,
+      detail: `Saved to database. Shortlist limit ${job.shortlistLimit}, weights S${job.weights.skills}/E${job.weights.experience}/D${job.weights.domainFit}/C${job.weights.communication}.`,
       severity: "Version",
     });
     return job;
@@ -71,13 +157,27 @@ export function CompanyWorkspaceProvider({ children }) {
     if (auditNote && targetJob) {
       appendAuditLog({
         category: "Criteria Version",
-        actor: "Nadia Rahman",
+        actor: targetJob.createdBy || actorName,
         actorType: "Human",
         action: auditNote.action,
         target: targetJob.title,
         detail: auditNote.detail,
         severity: "Version",
       });
+    }
+    if (isPersistedJobId(jobId)) {
+      const prevPending = pendingJobUpdatesRef.current.get(jobId) || {};
+      pendingJobUpdatesRef.current.set(jobId, { ...prevPending, ...updates });
+      if (auditNote) {
+        flushJobPatch(jobId);
+      } else {
+        const existingTimer = jobPatchTimersRef.current.get(jobId);
+        if (existingTimer) clearTimeout(existingTimer);
+        const timer = setTimeout(() => {
+          flushJobPatch(jobId);
+        }, 500);
+        jobPatchTimersRef.current.set(jobId, timer);
+      }
     }
   };
 
@@ -134,7 +234,7 @@ export function CompanyWorkspaceProvider({ children }) {
       id: batchId,
       name: name || `Uploaded Batch (${files.length} files)`,
       jobId,
-      uploadedBy: "Nadia Rahman",
+      uploadedBy: actorName,
       uploadedAt: nowLabel,
       totalFiles: files.length,
       parsed: files.length - errorDetails.length,
@@ -165,7 +265,7 @@ export function CompanyWorkspaceProvider({ children }) {
     );
     appendAuditLog({
       category: "Human Override",
-      actor: "Nadia Rahman",
+      actor: actorName,
       actorType: "Human",
       action: `Moved stage: ${candidate.stage} → ${nextStage}`,
       target: candidate.name,
@@ -195,7 +295,7 @@ export function CompanyWorkspaceProvider({ children }) {
               notes: [
                 {
                   id: `n-${Date.now()}`,
-                  author: "Nadia Rahman",
+                  author: actorName,
                   date: makeTimestamp().slice(0, 10),
                   text: trimmed,
                 },
@@ -226,7 +326,7 @@ export function CompanyWorkspaceProvider({ children }) {
     }
     appendAuditLog({
       category: "Human Override",
-      actor: "Nadia Rahman",
+      actor: actorName,
       actorType: "Human",
       action: `${decision} AI approval item`,
       target: item.title,
@@ -319,7 +419,7 @@ export function CompanyWorkspaceProvider({ children }) {
     setCompanyProfile((prev) => ({ ...prev, ...updates }));
     appendAuditLog({
       category: "Criteria Version",
-      actor: "Nadia Rahman",
+      actor: actorName,
       actorType: "Human",
       action: "Updated company profile details",
       target: updates.name ?? companyProfile.name,
@@ -332,7 +432,7 @@ export function CompanyWorkspaceProvider({ children }) {
     setRetention((prev) => ({ ...prev, ...updates }));
     appendAuditLog({
       category: "Criteria Version",
-      actor: "Nadia Rahman",
+      actor: actorName,
       actorType: "Human",
       action: "Updated retention & fairness policy",
       target: "Workspace Settings",
@@ -351,7 +451,7 @@ export function CompanyWorkspaceProvider({ children }) {
     setTeam((prev) => [...prev, created]);
     appendAuditLog({
       category: "Human Override",
-      actor: "Nadia Rahman",
+      actor: actorName,
       actorType: "Human",
       action: `Invited team member (${created.role})`,
       target: created.email,
@@ -366,7 +466,7 @@ export function CompanyWorkspaceProvider({ children }) {
     setTeam((prev) => prev.map((m) => (m.id === memberId ? { ...m, role } : m)));
     appendAuditLog({
       category: "Human Override",
-      actor: "Nadia Rahman",
+      actor: actorName,
       actorType: "Human",
       action: `Changed team role: ${member.role} → ${role}`,
       target: member.name,
@@ -381,7 +481,7 @@ export function CompanyWorkspaceProvider({ children }) {
     setTeam((prev) => prev.filter((m) => m.id !== memberId));
     appendAuditLog({
       category: "Human Override",
-      actor: "Nadia Rahman",
+      actor: actorName,
       actorType: "Human",
       action: "Removed team member",
       target: member.name,
@@ -391,10 +491,9 @@ export function CompanyWorkspaceProvider({ children }) {
   };
 
   const resetDemoData = () => {
-    setCompanyProfile(INITIAL_COMPANY_PROFILE);
+    setCompanyProfile(baseProfile);
     setRetention(INITIAL_RETENTION);
     setTeam(INITIAL_TEAM);
-    setJobs(INITIAL_JOBS);
     setCandidates(INITIAL_CANDIDATES);
     setBatches(INITIAL_BATCHES);
     setApprovals(INITIAL_APPROVALS);
@@ -409,6 +508,8 @@ export function CompanyWorkspaceProvider({ children }) {
         retention,
         team,
         jobs,
+        jobsLoading,
+        jobsError,
         candidates,
         batches,
         approvals,

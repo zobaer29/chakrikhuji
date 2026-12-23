@@ -27,8 +27,13 @@ function nowTime() {
   return `${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-export function SeekerWorkspaceProvider({ children }) {
-  const [profile, setProfile] = useState(INITIAL_PROFILE);
+export function SeekerWorkspaceProvider({ children, initialUser }) {
+  const baseProfile = {
+    ...INITIAL_PROFILE,
+    fullName: initialUser?.name || "",
+    email: initialUser?.email || "",
+  };
+  const [profile, setProfile] = useState(baseProfile);
   const [cvs, setCvs] = useState(INITIAL_CVS);
   const [jobs, setJobs] = useState(INITIAL_JOBS);
   const [applications, setApplications] = useState(INITIAL_APPLICATIONS);
@@ -203,17 +208,19 @@ export function SeekerWorkspaceProvider({ children }) {
     const lower = trimmed.toLowerCase();
     const activeCv = cvs.find((c) => c.status === "Active") ?? cvs[0];
     let reply =
-      `I checked your profile (${profile.targetRole}) and active CV ${activeCv?.version ?? "v3.1"} (ATS ${activeCv?.atsScore ?? 86}%). ` +
+      `I checked your profile${profile.targetRole ? ` (${profile.targetRole})` : ""} and ${activeCv ? `active CV ${activeCv.version} (ATS ${activeCv.atsScore}%)` : "no uploaded CV yet"}. ` +
       `You have ${applications.length} tracked applications and ${roadmap.filter((r) => r.status === "In Progress").length} skills currently in progress. Ask about CV improvements, interview prep, or reminders!`;
-    let citations = [`CV ${activeCv?.version ?? "v3.1"}`, "Workspace Snapshot"];
+    let citations = [activeCv ? `CV ${activeCv.version}` : "Profile", "Workspace Snapshot"];
 
     if (lower.includes("interview") || lower.includes("prep") || lower.includes("question")) {
       reply =
-        "For your upcoming frontend interviews, lead with quantified impact: explain how you cut load time by 38% at Shunno Labs, then highlight native accessible patterns (keyboard navigation, <dialog> modals, semantic labels). Check the Interview Prep tab for practice prompts.";
-      citations = ["Shunno Labs · 38% faster load", "Interview Prep"];
+        "For upcoming interviews, lead with quantified impact from your real experience and walk through concrete engineering or product trade-offs. Add experience entries in your Profile to tailor guidance.";
+      citations = ["Interview Prep"];
     } else if (lower.includes("cv") || lower.includes("ats") || lower.includes("bullet")) {
       const pending = bulletSuggestions.filter((b) => b.status === "Pending").length;
-      reply = `Your active CV (${activeCv?.version}) scores ${activeCv?.atsScore}% for ATS readiness. There are ${pending} pending bullet rewrite suggestions waiting for your review in CV Analyzer—nothing changes until you approve them.`;
+      reply = activeCv
+        ? `Your active CV (${activeCv.version}) scores ${activeCv.atsScore}% for ATS readiness. There are ${pending} pending bullet rewrite suggestions waiting for your review in CV Analyzer—nothing changes until you approve them.`
+        : "Upload a CV in your Profile first so we can check ATS readiness and suggest bullet improvements.";
       citations = ["CV Analyzer", `${pending} Pending rewrites`];
     } else if (lower.includes("reminder") || lower.includes("follow")) {
       reply =
@@ -255,7 +262,7 @@ export function SeekerWorkspaceProvider({ children }) {
   };
 
   const resetDemoData = () => {
-    setProfile(INITIAL_PROFILE);
+    setProfile(baseProfile);
     setCvs(INITIAL_CVS);
     setJobs(INITIAL_JOBS);
     setApplications(INITIAL_APPLICATIONS);
