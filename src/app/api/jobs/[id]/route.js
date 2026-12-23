@@ -21,8 +21,13 @@ export async function GET(_request, { params }) {
 
   const { id } = await params;
   try {
+    const headers = {};
+    if (process.env.BACKEND_INTERNAL_KEY) {
+      headers["x-internal-key"] = process.env.BACKEND_INTERNAL_KEY;
+    }
     const res = await fetch(`${BACKEND_URL}/jobpost/${encodeURIComponent(id)}`, {
       cache: "no-store",
+      headers,
     });
     const data = await res.json();
     if (res.ok && data.companyId && data.companyId !== session.user.id) {
@@ -51,9 +56,13 @@ export async function PATCH(request, { params }) {
   }
 
   try {
+    const headers = { "Content-Type": "application/json" };
+    if (process.env.BACKEND_INTERNAL_KEY) {
+      headers["x-internal-key"] = process.env.BACKEND_INTERNAL_KEY;
+    }
     const res = await fetch(`${BACKEND_URL}/jobpost/${encodeURIComponent(id)}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({ ...body, companyId: session.user.id }),
     });
     const data = await res.json();
@@ -75,7 +84,11 @@ export async function DELETE(_request, { params }) {
   try {
     const url = new URL(`${BACKEND_URL}/jobpost/${encodeURIComponent(id)}`);
     url.searchParams.set("companyId", session.user.id);
-    const res = await fetch(url, { method: "DELETE" });
+    const headers = {};
+    if (process.env.BACKEND_INTERNAL_KEY) {
+      headers["x-internal-key"] = process.env.BACKEND_INTERNAL_KEY;
+    }
+    const res = await fetch(url, { method: "DELETE", headers });
     const data = await res.json();
     return NextResponse.json(data, { status: res.status });
   } catch (err) {

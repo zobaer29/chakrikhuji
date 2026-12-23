@@ -23,7 +23,11 @@ export async function GET() {
     const url = new URL(`${BACKEND_URL}/jobpost`);
     url.searchParams.set("companyId", session.user.id);
 
-    const res = await fetch(url, { cache: "no-store" });
+    const headers = {};
+    if (process.env.BACKEND_INTERNAL_KEY) {
+      headers["x-internal-key"] = process.env.BACKEND_INTERNAL_KEY;
+    }
+    const res = await fetch(url, { cache: "no-store", headers });
     const data = await res.json();
     return NextResponse.json(data, { status: res.status });
   } catch (err) {
@@ -54,9 +58,13 @@ export async function POST(request) {
       createdBy: session.user.email || session.user.id,
     };
 
+    const headers = { "Content-Type": "application/json" };
+    if (process.env.BACKEND_INTERNAL_KEY) {
+      headers["x-internal-key"] = process.env.BACKEND_INTERNAL_KEY;
+    }
     const res = await fetch(`${BACKEND_URL}/jobpost`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(payload),
     });
     const data = await res.json();
