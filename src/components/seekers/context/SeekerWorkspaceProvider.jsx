@@ -1,30 +1,12 @@
 "use client";
 
-import { createContext, useContext, useState } from "react";
-import {
-  INITIAL_APPLICATIONS,
-  INITIAL_BULLET_SUGGESTIONS,
-  INITIAL_CHAT_MESSAGES,
-  INITIAL_CVS,
-  INITIAL_JOBS,
-  INITIAL_PREFERENCES,
-  INITIAL_PROFILE,
-  INITIAL_REMINDERS,
-  INITIAL_ROADMAP,
-} from "../data/seekerData";
+import { createContext, useContext, useEffect, useState } from "react";
+import { INITIAL_PREFERENCES, INITIAL_PROFILE } from "../data/seekerData";
 
 const SeekerWorkspaceContext = createContext(null);
 
-function nowDate() {
-  const d = new Date();
-  const p = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-
-function nowTime() {
-  const d = new Date();
-  const p = (n) => String(n).padStart(2, "0");
-  return `${p(d.getHours())}:${p(d.getMinutes())}`;
+function isObjectId(id) {
+  return typeof id === "string" && /^[a-f\d]{24}$/i.test(id);
 }
 
 export function SeekerWorkspaceProvider({ children, initialUser }) {
@@ -33,104 +15,170 @@ export function SeekerWorkspaceProvider({ children, initialUser }) {
     fullName: initialUser?.name || "",
     email: initialUser?.email || "",
   };
-  const [profile, setProfile] = useState(baseProfile);
-  const [cvs, setCvs] = useState(INITIAL_CVS);
-  const [jobs, setJobs] = useState(INITIAL_JOBS);
-  const [applications, setApplications] = useState(INITIAL_APPLICATIONS);
-  const [bulletSuggestions, setBulletSuggestions] = useState(INITIAL_BULLET_SUGGESTIONS);
-  const [roadmap, setRoadmap] = useState(INITIAL_ROADMAP);
-  const [reminders, setReminders] = useState(INITIAL_REMINDERS);
-  const [chatMessages, setChatMessages] = useState(INITIAL_CHAT_MESSAGES);
-  const [preferences, setPreferences] = useState(INITIAL_PREFERENCES);
-  const [deletionRequested, setDeletionRequested] = useState(false);
 
-  const toggleSaveJob = (jobId) => {
+  const [profile, setProfile] = useState(baseProfile);
+  const [cvs, setCvs] = useState([]);
+  const [jobs, setJobs] = useState([]);
+  const [applications, setApplications] = useState([]);
+  const [bulletSuggestions, setBulletSuggestions] = useState([]);
+  const [roadmap, setRoadmap] = useState([]);
+  const [reminders, setReminders] = useState([]);
+  const [chatMessages, setChatMessages] = useState([]);
+  const [preferences, setPreferences] = useState(INITIAL_PREFERENCES);
+  const [deletionRequested, setDeletionRequestedState] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadWorkspace() {
+      try {
+        const res = await fetch("/api/seeker/workspace", { cache: "no-store" });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data?.error || "Failed to load seeker workspace.");
+        }
+        if (!active) return;
+        if (data.profile) setProfile(data.profile);
+        if (data.preferences) setPreferences(data.preferences);
+        if (typeof data.deletionRequested === "boolean") {
+          setDeletionRequestedState(data.deletionRequested);
+        }
+        if (Array.isArray(data.cvs)) setCvs(data.cvs);
+        if (Array.isArray(data.jobs)) setJobs(data.jobs);
+        if (Array.isArray(data.applications)) setApplications(data.applications);
+        if (Array.isArray(data.bulletSuggestions)) setBulletSuggestions(data.bulletSuggestions);
+        if (Array.isArray(data.roadmap)) setRoadmap(data.roadmap);
+        if (Array.isArray(data.reminders)) setReminders(data.reminders);
+        if (Array.isArray(data.chatMessages)) setChatMessages(data.chatMessages);
+        setError("");
+      } catch (err) {
+        if (active) {
+          setError(err?.message || "Could not load workspace from backend.");
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadWorkspace();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const toggleSaveJob = async (jobId) => {
     setJobs((prev) =>
       prev.map((j) => (j.id === jobId ? { ...j, saved: !j.saved } : j)),
     );
+    try {
+      const res = await fetch(`/api/seeker/jobs/${encodeURIComponent(jobId)}/save`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Failed to save job.");
+      setJobs((prev) =>
+        prev.map((j) => (j.id === jobId ? { ...j, saved: Boolean(data.saved) } : j)),
+      );
+    } catch (err) {
+      setError(err?.message || "Failed to update saved job.");
+    }
   };
 
-  const applyToJob = (jobId) => {
+  const applyToJob = async (jobId) => {
     const job = jobs.find((j) => j.id === jobId);
     if (!job || job.applied) return;
-    const activeCv = cvs.find((c) => c.status === "Active") ?? cvs[0];
-    setJobs((prev) =>
-      prev.map((j) => (j.id === jobId ? { ...j, applied: true } : j)),
-    );
-    setApplications((prev) => [
-      {
-        id: `app-${Date.now()}`,
-        jobId: job.id,
-        role: job.title,
-        company: job.company,
-        stage: "Applied",
-        appliedDate: nowDate(),
-        lastUpdate: nowDate(),
-        cvVersion: activeCv?.version ?? "v1.0",
-        matchScore: job.matchScore,
-        note: "Submitted via frontend preview workspace.",
-        updates: [
-          {
-            date: nowDate(),
-            label: `Application submitted with ${activeCv?.version ?? "v1.0"} (${activeCv?.format ?? "PDF"})`,
-          },
-        ],
-      },
-      ...prev,
-    ]);
+    try {
+      const res = await fetch("/api/seeker/applications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jobId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Failed to apply to job.");
+      setJobs((prev) =>
+        prev.map((j) => (j.id === jobId ? { ...j, applied: true } : j)),
+      );
+      setApplications((prev) => [data, ...prev]);
+      setError("");
+    } catch (err) {
+      setError(err?.message || "Failed to submit application.");
+    }
   };
 
-  const withdrawApplication = (appId) => {
+  const withdrawApplication = async (appId) => {
     const app = applications.find((a) => a.id === appId);
     if (!app) return;
-    setApplications((prev) => prev.filter((a) => a.id !== appId));
-    setJobs((prev) =>
-      prev.map((j) => (j.id === app.jobId ? { ...j, applied: false } : j)),
-    );
+    if (!isObjectId(appId)) {
+      setApplications((prev) => prev.filter((a) => a.id !== appId));
+      return;
+    }
+    try {
+      const res = await fetch(`/api/seeker/applications/${encodeURIComponent(appId)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Failed to withdraw application.");
+      setApplications((prev) => prev.filter((a) => a.id !== appId));
+      setJobs((prev) =>
+        prev.map((j) => (j.id === app.jobId ? { ...j, applied: false } : j)),
+      );
+    } catch (err) {
+      setError(err?.message || "Failed to withdraw application.");
+    }
   };
 
-  const updateProfile = (updates) => {
+  const updateProfile = async (updates) => {
     setProfile((prev) => ({ ...prev, ...updates }));
+    try {
+      const res = await fetch("/api/seeker/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updates),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Failed to save profile.");
+      if (data.profile) setProfile(data.profile);
+      setError("");
+    } catch (err) {
+      setError(err?.message || "Failed to save profile.");
+    }
   };
 
-  const uploadCvVersion = (fileName, sizeLabel = "340 KB") => {
-    const nextNum = cvs.length + 1;
-    const isDocx = /\.docx?$/i.test(fileName);
-    const created = {
-      id: `cv-${Date.now()}`,
-      version: `v${nextNum}.0`,
-      fileName,
-      format: isDocx ? "DOCX" : "PDF",
-      size: sizeLabel,
-      uploadedAt: `${nowDate()} ${nowTime()}`,
-      status: "Active",
-      atsScore: 84,
-      parsingStatus: "Parsed",
-      parsedNote: "Parsed locally in browser preview (no file uploaded to server).",
-      corrections: [
-        {
-          id: `cor-${Date.now()}`,
-          field: "Location Format",
-          extracted: "Dhaka, BD",
-          corrected: "Banani, Dhaka",
-          resolved: false,
-        },
-      ],
-    };
-    setCvs((prev) => [
-      created,
-      ...prev.map((c) => ({ ...c, status: "Archived" })),
-    ]);
-    return created;
+  const uploadCvVersion = async (fileName, sizeLabel = "—") => {
+    try {
+      const res = await fetch("/api/seeker/cvs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fileName, size: sizeLabel }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Failed to save CV version.");
+      setCvs((prev) => [data, ...prev.map((c) => ({ ...c, status: "Archived" }))]);
+      return data;
+    } catch (err) {
+      setError(err?.message || "Failed to save CV version.");
+      return null;
+    }
   };
 
-  const setActiveCv = (cvId) => {
+  const setActiveCv = async (cvId) => {
     setCvs((prev) =>
       prev.map((c) => ({
         ...c,
         status: c.id === cvId ? "Active" : "Archived",
       })),
     );
+    if (!isObjectId(cvId)) return;
+    try {
+      const res = await fetch(`/api/seeker/cvs/${encodeURIComponent(cvId)}/activate`, {
+        method: "PATCH",
+      });
+      if (!res.ok) throw new Error("Failed to set active CV.");
+    } catch (err) {
+      setError(err?.message || "Failed to update active CV.");
+    }
   };
 
   const resolveCvCorrection = (cvId, correctionId, accepted) => {
@@ -139,10 +187,8 @@ export function SeekerWorkspaceProvider({ children, initialUser }) {
         c.id === cvId
           ? {
               ...c,
-              corrections: c.corrections.map((cor) =>
-                cor.id === correctionId
-                  ? { ...cor, resolved: true, accepted }
-                  : cor,
+              corrections: (c.corrections || []).map((cor) =>
+                cor.id === correctionId ? { ...cor, resolved: true, accepted } : cor,
               ),
             }
           : c,
@@ -156,102 +202,137 @@ export function SeekerWorkspaceProvider({ children, initialUser }) {
     );
   };
 
-  const updateRoadmapStatus = (itemId, status) => {
+  const updateRoadmapStatus = async (itemId, status) => {
     setRoadmap((prev) =>
       prev.map((r) => (r.id === itemId ? { ...r, status } : r)),
     );
+    if (!isObjectId(itemId)) return;
+    try {
+      const res = await fetch(`/api/seeker/roadmap/${encodeURIComponent(itemId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (!res.ok) throw new Error("Failed to update roadmap item.");
+    } catch (err) {
+      setError(err?.message || "Failed to update roadmap status.");
+    }
   };
 
-  const addRoadmapItem = (item) => {
-    setRoadmap((prev) => [
-      {
-        id: `rm-${Date.now()}`,
-        status: "Not Started",
-        ...item,
-      },
-      ...prev,
-    ]);
+  const addRoadmapItem = async (item) => {
+    try {
+      const res = await fetch("/api/seeker/roadmap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(item),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Failed to add roadmap item.");
+      setRoadmap((prev) => [data, ...prev]);
+    } catch (err) {
+      setError(err?.message || "Failed to add roadmap item.");
+    }
   };
 
-  const addReminder = (reminder) => {
-    setReminders((prev) => [
-      {
-        id: `rem-${Date.now()}`,
-        done: false,
-        ...reminder,
-      },
-      ...prev,
-    ]);
+  const addReminder = async (reminder) => {
+    try {
+      const res = await fetch("/api/seeker/reminders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(reminder),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Failed to add reminder.");
+      setReminders((prev) => [data, ...prev]);
+    } catch (err) {
+      setError(err?.message || "Failed to add reminder.");
+    }
   };
 
-  const toggleReminder = (reminderId) => {
+  const toggleReminder = async (reminderId) => {
+    const target = reminders.find((r) => r.id === reminderId);
+    const nextDone = target ? !target.done : true;
     setReminders((prev) =>
-      prev.map((r) => (r.id === reminderId ? { ...r, done: !r.done } : r)),
+      prev.map((r) => (r.id === reminderId ? { ...r, done: nextDone } : r)),
     );
+    if (!isObjectId(reminderId)) return;
+    try {
+      const res = await fetch(`/api/seeker/reminders/${encodeURIComponent(reminderId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ done: nextDone }),
+      });
+      if (!res.ok) throw new Error("Failed to update reminder.");
+    } catch (err) {
+      setError(err?.message || "Failed to update reminder.");
+    }
   };
 
-  const deleteReminder = (reminderId) => {
+  const deleteReminder = async (reminderId) => {
     setReminders((prev) => prev.filter((r) => r.id !== reminderId));
+    if (!isObjectId(reminderId)) return;
+    try {
+      const res = await fetch(`/api/seeker/reminders/${encodeURIComponent(reminderId)}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) throw new Error("Failed to delete reminder.");
+    } catch (err) {
+      setError(err?.message || "Failed to delete reminder.");
+    }
   };
 
-  const sendChatMessage = (text) => {
+  const sendChatMessage = async (text) => {
     const trimmed = text.trim();
     if (!trimmed) return;
-    const t = nowTime();
-    const userMsg = {
-      id: `sm-u-${Date.now()}`,
-      role: "user",
-      timestamp: t,
-      text: trimmed,
-      citations: [],
-    };
-    const lower = trimmed.toLowerCase();
-    const activeCv = cvs.find((c) => c.status === "Active") ?? cvs[0];
-    let reply =
-      `I checked your profile${profile.targetRole ? ` (${profile.targetRole})` : ""} and ${activeCv ? `active CV ${activeCv.version} (ATS ${activeCv.atsScore}%)` : "no uploaded CV yet"}. ` +
-      `You have ${applications.length} tracked applications and ${roadmap.filter((r) => r.status === "In Progress").length} skills currently in progress. Ask about CV improvements, interview prep, or reminders!`;
-    let citations = [activeCv ? `CV ${activeCv.version}` : "Profile", "Workspace Snapshot"];
-
-    if (lower.includes("interview") || lower.includes("prep") || lower.includes("question")) {
-      reply =
-        "For upcoming interviews, lead with quantified impact from your real experience and walk through concrete engineering or product trade-offs. Add experience entries in your Profile to tailor guidance.";
-      citations = ["Interview Prep"];
-    } else if (lower.includes("cv") || lower.includes("ats") || lower.includes("bullet")) {
-      const pending = bulletSuggestions.filter((b) => b.status === "Pending").length;
-      reply = activeCv
-        ? `Your active CV (${activeCv.version}) scores ${activeCv.atsScore}% for ATS readiness. There are ${pending} pending bullet rewrite suggestions waiting for your review in CV Analyzer—nothing changes until you approve them.`
-        : "Upload a CV in your Profile first so we can check ATS readiness and suggest bullet improvements.";
-      citations = ["CV Analyzer", `${pending} Pending rewrites`];
-    } else if (lower.includes("reminder") || lower.includes("follow")) {
-      reply =
-        "I added a follow-up reminder to your list for this week so you stay on top of your pending recruiter responses.";
-      citations = ["Reminders updated"];
-      addReminder({
-        title: `Follow up: ${trimmed.slice(0, 48)}`,
-        dueDate: nowDate(),
-        tag: "Follow-up",
+    try {
+      const res = await fetch("/api/seeker/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: trimmed }),
       });
-    } else if (lower.includes("skill") || lower.includes("roadmap") || lower.includes("gap")) {
-      const gaps = roadmap.filter((r) => r.status !== "Completed").map((r) => r.skill).slice(0, 3);
-      reply = `Your highest-leverage remaining roadmap items are: ${gaps.join(", ")}. Working through the roadmap.sh paths on the Skill Roadmap tab will strengthen your fit for Senior Frontend roles.`;
-      citations = ["Skill Roadmap", "roadmap.sh"];
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Failed to send message.");
+      if (Array.isArray(data.messages)) {
+        setChatMessages((prev) => [...prev, ...data.messages]);
+      }
+      if (data.reminder) {
+        setReminders((prev) => [data.reminder, ...prev]);
+      }
+    } catch (err) {
+      setError(err?.message || "Failed to send chat message.");
     }
-
-    const aiMsg = {
-      id: `sm-a-${Date.now() + 1}`,
-      role: "assistant",
-      timestamp: t,
-      text: reply,
-      citations,
-    };
-    setChatMessages((prev) => [...prev, userMsg, aiMsg]);
   };
 
-  const updatePreferences = (updates) => {
+  const updatePreferences = async (updates) => {
     setPreferences((prev) => ({ ...prev, ...updates }));
+    try {
+      const res = await fetch("/api/seeker/preferences", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updates),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Failed to save preferences.");
+      if (data.preferences) setPreferences(data.preferences);
+    } catch (err) {
+      setError(err?.message || "Failed to save preferences.");
+    }
   };
 
-  const deleteCvFile = (cvId) => {
+  const setDeletionRequested = async (requested) => {
+    setDeletionRequestedState(Boolean(requested));
+    try {
+      await fetch("/api/seeker/preferences", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deletionRequested: Boolean(requested) }),
+      });
+    } catch (err) {
+      setError(err?.message || "Failed to update deletion request.");
+    }
+  };
+
+  const deleteCvFile = async (cvId) => {
     setCvs((prev) => {
       const remaining = prev.filter((c) => c.id !== cvId);
       if (remaining.length > 0 && !remaining.some((c) => c.status === "Active")) {
@@ -259,19 +340,20 @@ export function SeekerWorkspaceProvider({ children, initialUser }) {
       }
       return remaining;
     });
+    if (!isObjectId(cvId)) return;
+    try {
+      const res = await fetch(`/api/seeker/cvs/${encodeURIComponent(cvId)}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) throw new Error("Failed to delete CV.");
+    } catch (err) {
+      setError(err?.message || "Failed to delete CV.");
+    }
   };
 
   const resetDemoData = () => {
     setProfile(baseProfile);
-    setCvs(INITIAL_CVS);
-    setJobs(INITIAL_JOBS);
-    setApplications(INITIAL_APPLICATIONS);
-    setBulletSuggestions(INITIAL_BULLET_SUGGESTIONS);
-    setRoadmap(INITIAL_ROADMAP);
-    setReminders(INITIAL_REMINDERS);
-    setChatMessages(INITIAL_CHAT_MESSAGES);
     setPreferences(INITIAL_PREFERENCES);
-    setDeletionRequested(false);
   };
 
   return (
@@ -287,6 +369,8 @@ export function SeekerWorkspaceProvider({ children, initialUser }) {
         chatMessages,
         preferences,
         deletionRequested,
+        loading,
+        error,
         toggleSaveJob,
         applyToJob,
         withdrawApplication,
